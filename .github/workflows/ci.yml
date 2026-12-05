@@ -1,0 +1,43 @@
+name: Verify Approval Desk
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Java 21 / PostgreSQL 16 / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install PostgreSQL on Ubuntu
+        if: runner.os == 'Linux'
+        run: |
+          if [[ ! -x /usr/lib/postgresql/16/bin/initdb ]]; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-16
+          fi
+          echo 'PG_BINDIR=/usr/lib/postgresql/16/bin' >> "$GITHUB_ENV"
+      - name: Install PostgreSQL on macOS
+        if: runner.os == 'macOS'
+        run: |
+          if ! brew list --versions postgresql@16 >/dev/null; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install postgresql@16
+          fi
+          echo "PG_BINDIR=$(brew --prefix postgresql@16)/bin" >> "$GITHUB_ENV"
+      - name: Clean build and HTTP integration tests
+        run: bash scripts/with-postgres.sh mvn -B clean verify
+      - name: Run demo with a new PostgreSQL cluster
+        run: bash scripts/with-postgres.sh bash scripts/demo.sh
